@@ -37,6 +37,8 @@ interface FissurePoint {
   arcLen: number;
   /** Taper multiplier towards branch tip. */
   widthScale: number;
+  /** Normalized distance from crater (0 at center, 1 at periphery). */
+  distNorm: number;
 }
 
 interface FissureBranch {
@@ -44,6 +46,7 @@ interface FissureBranch {
   depth: number;
   heatBias: number;
   seed: number;
+  dominance: number;
 }
 
 interface Ember {
@@ -96,11 +99,22 @@ function mount(ctx: ActContext): ActHandle {
   const branches: FissureBranch[] = [];
   const craterCenter = { x: 0.5, y: 0.72 };
 
-  // Generate main trunks radiating from pit crater
-  const numTrunks = 12;
-  for (let i = 0; i < numTrunks; i++) {
-    const baseAngle = (i / numTrunks) * Math.PI * 2 + (random() - 0.5) * 0.3;
-    growBranch(craterCenter.x, craterCenter.y, baseAngle, 0, 1.0, random() * 100);
+  // Dominant major trunks spreading laterally across cavern floor
+  const majorAngles = [
+    Math.PI - 0.15 + (random() - 0.5) * 0.3,
+    0.15 + (random() - 0.5) * 0.3,
+    Math.PI * 1.22 + (random() - 0.5) * 0.3,
+    Math.PI * 1.78 + (random() - 0.5) * 0.3,
+  ];
+  for (const angle of majorAngles) {
+    growBranch(craterCenter.x, craterCenter.y, angle, 0, 0, 1.0, random() * 100);
+  }
+
+  // Secondary minor trunks filling gaps
+  const numMinor = 6;
+  for (let i = 0; i < numMinor; i++) {
+    const angle = (i / numMinor) * Math.PI * 2 + (random() - 0.5) * 0.4;
+    growBranch(craterCenter.x, craterCenter.y, angle, 0, 1, 0.65, random() * 100);
   }
 
   function growBranch(
@@ -108,6 +122,7 @@ function mount(ctx: ActContext): ActHandle {
     startY: number,
     angle: number,
     depth: number,
+    dominance: number,
     heatBias: number,
     branchSeed: number,
   ): void {
@@ -117,37 +132,46 @@ function mount(ctx: ActContext): ActHandle {
     let currentAngle = angle;
     let totalArc = 0;
 
-    const maxSteps = depth === 0 ? 22 : depth === 1 ? 14 : 8;
-    const stepDist = 0.022 + random() * 0.015;
+    const maxSteps =
+      dominance === 0
+        ? 28 + Math.floor(random() * 8)
+        : depth === 0
+          ? 14 + Math.floor(random() * 6)
+          : 8;
+    const stepDist = (dominance === 0 ? 0.024 : 0.018) + random() * 0.012;
 
     points.push({
       x: cx,
       y: cy,
       arcLen: 0,
-      widthScale: depth === 0 ? 1.0 : depth === 1 ? 0.65 : 0.4,
+      widthScale: dominance === 0 ? 1.2 : depth === 0 ? 0.7 : 0.4,
+      distNorm: 0,
     });
 
     for (let step = 1; step <= maxSteps; step++) {
-      // Curve gently
-      currentAngle += (random() - 0.5) * 0.45;
-      cx += Math.cos(currentAngle) * stepDist;
-      cy += Math.sin(currentAngle) * stepDist * 0.6; // Flatten perspective on floor
+      currentAngle += (random() - 0.5) * 0.4;
+      // Ground-plane lateral bias: expand horizontal, compress vertical
+      const dx = Math.cos(currentAngle) * stepDist * 1.6;
+      const dy = Math.sin(currentAngle) * stepDist * 0.6;
+      cx += dx;
+      cy += dy;
 
       totalArc += stepDist * 1000;
-      const taper = (1 - step / maxSteps) * (depth === 0 ? 1.0 : depth === 1 ? 0.65 : 0.4);
+      const taperBase = dominance === 0 ? 1.2 : depth === 0 ? 0.7 : 0.4;
+      const taper = (1 - (step / maxSteps) * 0.75) * taperBase;
 
       points.push({
         x: cx,
         y: cy,
         arcLen: totalArc,
-        widthScale: Math.max(0.1, taper),
+        widthScale: Math.max(0.12, taper),
+        distNorm: 0,
       });
 
-      // Sprout sub-branches
-      if (depth < 2 && step > 3 && random() < 0.28) {
+      if (depth < 2 && step > 3 && random() < (dominance === 0 ? 0.35 : 0.22)) {
         const side = random() > 0.5 ? 1 : -1;
         const branchAngle = currentAngle + side * (0.6 + random() * 0.5);
-        growBranch(cx, cy, branchAngle, depth + 1, heatBias * 0.75, random() * 100);
+        growBranch(cx, cy, branchAngle, depth + 1, dominance + 1, heatBias * 0.7, random() * 100);
       }
     }
 
@@ -156,7 +180,22 @@ function mount(ctx: ActContext): ActHandle {
       depth,
       heatBias,
       seed: branchSeed,
+      dominance,
     });
+  }
+
+  // Compute normalized distances from crater for progressive outward reveal
+  let maxRawDist = 0.001;
+  for (const b of branches) {
+    for (const p of b.points) {
+      const d = Math.hypot(p.x - craterCenter.x, (p.y - craterCenter.y) * 1.6);
+      if (d > maxRawDist) maxRawDist = d;
+    }
+  }
+  for (const b of branches) {
+    for (const p of b.points) {
+      p.distNorm = Math.hypot(p.x - craterCenter.x, (p.y - craterCenter.y) * 1.6) / maxRawDist;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -308,18 +347,28 @@ function mount(ctx: ActContext): ActHandle {
 
       const time = f.still ? 1.2 : f.time;
       const vel = clamp(f.velocity, -2.5, 2.5);
+      const effectiveP = f.still ? 0.60 : f.p;
 
-      // Progress norms for camera pull back and heat convergence
-      const pull = smooth(norm(f.p, 0.0, 0.65));
-      const heatOpen = smooth(norm(f.p, 0.32, 0.8));
-      const exitConverge = smooth(norm(f.p, 0.72, 1.0));
+      // Progress norms for camera pull back, element reveals, and heat convergence
+      const pull = smooth(norm(effectiveP, 0.03, 0.55));
+      const backdropAlpha = smooth(norm(effectiveP, 0.03, 0.35));
+      const rockAlpha = smooth(norm(effectiveP, 0.08, 0.42));
+      const pitReveal = smooth(norm(effectiveP, 0.03, 0.35));
+      const fissureReveal = smooth(norm(effectiveP, 0.03, 0.45));
+      const emberAlpha = smooth(norm(effectiveP, 0.08, 0.38));
+      const ashAlpha = smooth(norm(effectiveP, 0.12, 0.45));
+
+      const heatOpen = smooth(norm(effectiveP, 0.30, 0.78));
+      const exitConverge = smooth(norm(effectiveP, 0.72, 1.0));
+
+      // Match cut glow opacity: 1.0 at p <= 0.03 (matching Act 3 final frame), fades as cavern blooms
+      const matchCutAlpha = 1.0 - smooth(norm(effectiveP, 0.03, 0.30));
 
       // Camera transformation
-      // At p = 0: Matches PIT anchor exactly at (0.5w, 0.72h) with size 0.4*min(w,h)
+      // At p <= 0.03: Matches PIT anchor exactly at (0.5w, 0.72h) with size 0.4*min(w,h)
       const pitAnchor = resolve(PIT, w, h);
       const camScale = lerpExp(1.0, 0.24, pull);
 
-      // Target position moves from PIT anchor to cavern center
       const targetX = w * 0.5;
       const targetY = lerp(pitAnchor.cy, h * 0.52, pull);
 
@@ -330,229 +379,292 @@ function mount(ctx: ActContext): ActHandle {
         };
       }
 
-      // Base background fill: volcanic dark oklch(0.10 0.06 28)
-      g.fillStyle = "rgb(22, 15, 18)";
+      // Base background fill: volcanic dark black
+      g.fillStyle = "rgb(15, 10, 12)";
       g.fillRect(0, 0, w, h);
+
+      // -----------------------------------------------------------------------
+      // Entrance Match Cut Glow (p <= 0.03: matches Act 3's final frame)
+      // -----------------------------------------------------------------------
+      if (matchCutAlpha > 0.001) {
+        const glowR = pitAnchor.size * 0.65;
+        const matchGrad = g.createRadialGradient(
+          pitAnchor.cx,
+          pitAnchor.cy,
+          0,
+          pitAnchor.cx,
+          pitAnchor.cy,
+          glowR,
+        );
+        matchGrad.addColorStop(0.0, `rgba(240, 90, 20, ${(0.92 * matchCutAlpha).toFixed(3)})`);
+        matchGrad.addColorStop(0.4, `rgba(180, 50, 15, ${(0.60 * matchCutAlpha).toFixed(3)})`);
+        matchGrad.addColorStop(1.0, "rgba(15, 10, 12, 0)");
+
+        g.fillStyle = matchGrad;
+        g.beginPath();
+        g.arc(pitAnchor.cx, pitAnchor.cy, glowR, 0, Math.PI * 2);
+        g.fill();
+      }
 
       // -----------------------------------------------------------------------
       // A. Floor Ambient Heat & Backdrop for Wordmark Silhouette
       // -----------------------------------------------------------------------
-      const minDim = Math.min(w, h);
-      const centerGlowR = minDim * (0.2 + 0.55 * heatOpen + 0.25 * exitConverge);
-      const coreHeatIntensity = 0.4 + 0.55 * heatOpen + 0.6 * exitConverge;
+      if (backdropAlpha > 0.001) {
+        const minDim = Math.min(w, h);
+        const centerGlowR = minDim * (0.2 + 0.55 * heatOpen + 0.25 * exitConverge);
+        const coreHeatIntensity = (0.3 + 0.55 * heatOpen + 0.6 * exitConverge) * backdropAlpha;
 
-      const floorGlow = g.createRadialGradient(
-        w * 0.5,
-        h * 0.52,
-        0,
-        w * 0.5,
-        h * 0.52,
-        centerGlowR,
-      );
-      floorGlow.addColorStop(0, `rgba(255, 242, 210, ${clamp(coreHeatIntensity * 0.9, 0, 1)})`);
-      floorGlow.addColorStop(0.2, `rgba(255, 145, 40, ${clamp(coreHeatIntensity * 0.8, 0, 1)})`);
-      floorGlow.addColorStop(0.5, `rgba(215, 55, 15, ${clamp(coreHeatIntensity * 0.5, 0, 1)})`);
-      floorGlow.addColorStop(0.8, "rgba(90, 20, 12, 0.2)");
-      floorGlow.addColorStop(1, "rgba(20, 10, 12, 0)");
+        const floorGlow = g.createRadialGradient(
+          w * 0.5,
+          h * 0.52,
+          0,
+          w * 0.5,
+          h * 0.52,
+          centerGlowR,
+        );
+        floorGlow.addColorStop(0, `rgba(255, 242, 210, ${clamp(coreHeatIntensity * 0.9, 0, 1)})`);
+        floorGlow.addColorStop(0.2, `rgba(255, 145, 40, ${clamp(coreHeatIntensity * 0.8, 0, 1)})`);
+        floorGlow.addColorStop(0.5, `rgba(215, 55, 15, ${clamp(coreHeatIntensity * 0.5, 0, 1)})`);
+        floorGlow.addColorStop(0.8, `rgba(90, 20, 12, ${(0.2 * backdropAlpha).toFixed(3)})`);
+        floorGlow.addColorStop(1, "rgba(15, 10, 12, 0)");
 
-      g.fillStyle = floorGlow;
-      g.fillRect(0, 0, w, h);
+        g.fillStyle = floorGlow;
+        g.fillRect(0, 0, w, h);
+      }
 
       // -----------------------------------------------------------------------
       // B. Distant Cavern Wall Silhouettes (Aerial Perspective)
       // -----------------------------------------------------------------------
-      for (const rock of rocks) {
-        g.fillStyle = rock.depth < 0.5 ? "rgb(28, 18, 20)" : "rgb(15, 10, 12)";
-        g.beginPath();
-        let first = true;
-        for (const pt of rock.points) {
-          const s = toScreen(pt.x, pt.y);
-          if (first) {
-            g.moveTo(s.x, s.y);
-            first = false;
-          } else {
-            g.lineTo(s.x, s.y);
+      if (rockAlpha > 0.001) {
+        g.save();
+        g.globalAlpha = rockAlpha;
+        for (const rock of rocks) {
+          g.fillStyle = rock.depth < 0.5 ? "rgb(28, 18, 20)" : "rgb(15, 10, 12)";
+          g.beginPath();
+          let first = true;
+          for (const pt of rock.points) {
+            const s = toScreen(pt.x, pt.y);
+            if (first) {
+              g.moveTo(s.x, s.y);
+              first = false;
+            } else {
+              g.lineTo(s.x, s.y);
+            }
           }
-        }
-        g.closePath();
-        g.fill();
+          g.closePath();
+          g.fill();
 
-        // Ember-lit lower edge highlights
+          // Ember-lit lower edge highlights
+          g.globalCompositeOperation = "lighter";
+          g.strokeStyle = `rgba(240, 100, 30, ${0.25 * rock.depth * (0.5 + 0.5 * heatOpen)})`;
+          g.lineWidth = Math.max(1, 2.5 * camScale);
+          g.beginPath();
+          let eFirst = true;
+          for (const pt of rock.bottomEdge) {
+            const s = toScreen(pt.x, pt.y);
+            if (eFirst) {
+              g.moveTo(s.x, s.y);
+              eFirst = false;
+            } else {
+              g.lineTo(s.x, s.y);
+            }
+          }
+          g.stroke();
+          g.globalCompositeOperation = "source-over";
+        }
+
+        // Aerial haze layer
+        const hazeGlow = g.createLinearGradient(0, 0, 0, h);
+        hazeGlow.addColorStop(0, "rgba(18, 12, 14, 0.65)");
+        hazeGlow.addColorStop(0.5, `rgba(50, 20, 15, ${0.25 * (1 - pull)})`);
+        hazeGlow.addColorStop(1, "rgba(15, 10, 12, 0.4)");
+        g.fillStyle = hazeGlow;
+        g.fillRect(0, 0, w, h);
+        g.restore();
+      }
+
+      // -----------------------------------------------------------------------
+      // C. Fissure Network (Major/Minor Hierarchy, Outward Reveal, Aerial Perspective)
+      // -----------------------------------------------------------------------
+      if (fissureReveal > 0.001) {
         g.globalCompositeOperation = "lighter";
-        g.strokeStyle = `rgba(240, 100, 30, ${0.25 * rock.depth * (0.5 + 0.5 * heatOpen)})`;
-        g.lineWidth = Math.max(1, 2.5 * camScale);
-        g.beginPath();
-        let eFirst = true;
-        for (const pt of rock.bottomEdge) {
-          const s = toScreen(pt.x, pt.y);
-          if (eFirst) {
-            g.moveTo(s.x, s.y);
-            eFirst = false;
-          } else {
-            g.lineTo(s.x, s.y);
+        for (let pass = 1; pass <= 2; pass++) {
+          for (const branch of branches) {
+            if (branch.points.length < 2) continue;
+
+            for (let i = 0; i < branch.points.length - 1; i++) {
+              const p1 = branch.points[i];
+              const p2 = branch.points[i + 1];
+
+              // Outward propagation from crater gate
+              const segDistNorm = (p1.distNorm + p2.distNorm) * 0.5;
+              const segReveal = smooth(norm(fissureReveal, segDistNorm * 0.55, segDistNorm * 0.55 + 0.35));
+              if (segReveal <= 0.001) continue;
+
+              const s1 = toScreen(p1.x, p1.y);
+              const s2 = toScreen(p2.x, p2.y);
+
+              // Aerial perspective attenuation: higher up in frame (smaller s.y) = thinner, dimmer
+              const avgY = (s1.y + s2.y) * 0.5;
+              const aerial = clamp(avgY / (h * 0.85), 0.25, 1.0);
+
+              // Traveling convection noise along fissure
+              const pulse = noise1(p1.arcLen * 0.006 - time * 1.6, branch.seed);
+              const bright = clamp(0.55 + 0.45 * pulse) * branch.heatBias * segReveal * aerial;
+
+              if (pass === 1) {
+                // Pass 1: Wide red halo
+                const baseWidth = (7.0 - branch.dominance * 2.0) * camScale * lerp(0.5, 1.0, aerial);
+                g.lineWidth = Math.max(1.2, baseWidth * 2.8);
+                g.strokeStyle = `rgba(255, 60, 15, ${(0.40 * bright).toFixed(3)})`;
+                g.beginPath();
+                g.moveTo(s1.x, s1.y);
+                g.lineTo(s2.x, s2.y);
+                g.stroke();
+              } else {
+                // Pass 2: Hot white-yellow core
+                const baseWidth = (4.5 - branch.dominance * 1.4) * p1.widthScale * camScale * lerp(0.5, 1.0, aerial);
+                g.lineWidth = Math.max(0.8, baseWidth * 1.0);
+                g.strokeStyle = `rgba(255, 235, 180, ${(0.85 * bright).toFixed(3)})`;
+                g.beginPath();
+                g.moveTo(s1.x, s1.y);
+                g.lineTo(s2.x, s2.y);
+                g.stroke();
+              }
+            }
           }
         }
-        g.stroke();
         g.globalCompositeOperation = "source-over";
       }
 
-      // Aerial haze layer
-      const hazeGlow = g.createLinearGradient(0, 0, 0, h);
-      hazeGlow.addColorStop(0, "rgba(18, 12, 14, 0.65)");
-      hazeGlow.addColorStop(0.5, `rgba(50, 20, 15, ${0.25 * (1 - pull)})`);
-      hazeGlow.addColorStop(1, "rgba(15, 10, 12, 0.4)");
-      g.fillStyle = hazeGlow;
-      g.fillRect(0, 0, w, h);
-
       // -----------------------------------------------------------------------
-      // C. Fissure Network (Pass 1: Wide Red Halo, Pass 2: Hot Core)
+      // D. Central Crater Pit (Perspectival Pit Mouth with Light from Below)
       // -----------------------------------------------------------------------
-      g.globalCompositeOperation = "lighter";
+      if (pitReveal > 0.001) {
+        const pitScreen = toScreen(craterCenter.x, craterCenter.y);
+        const rx = (pitAnchor.size * 0.5) * camScale;
+        const ry = rx * 0.46; // Flattened ellipse in perspective
 
-      // Pass 1: Wider cooler halo
-      for (const branch of branches) {
-        if (branch.points.length < 2) continue;
+        if (rx > 1) {
+          g.save();
+          g.globalAlpha = pitReveal;
 
-        g.beginPath();
-        let first = true;
-        for (const p of branch.points) {
-          const s = toScreen(p.x, p.y);
-          if (first) {
-            g.moveTo(s.x, s.y);
-            first = false;
-          } else {
-            g.lineTo(s.x, s.y);
+          // 1. Escaping light spilling outward across surrounding floor
+          const spillRx = rx * 2.6;
+          const spillRy = ry * 2.2;
+          g.save();
+          g.translate(pitScreen.x, pitScreen.y);
+          g.scale(1.0, spillRy / spillRx);
+          const spillGlow = g.createRadialGradient(0, 0, 0, 0, 0, spillRx);
+          spillGlow.addColorStop(0.0, "rgba(255, 130, 25, 0.75)");
+          spillGlow.addColorStop(0.35, "rgba(210, 45, 12, 0.45)");
+          spillGlow.addColorStop(0.7, "rgba(90, 18, 10, 0.18)");
+          spillGlow.addColorStop(1.0, "rgba(15, 10, 12, 0)");
+          g.fillStyle = spillGlow;
+          g.beginPath();
+          g.arc(0, 0, spillRx, 0, Math.PI * 2);
+          g.fill();
+          g.restore();
+
+          // 2. Concentric ellipses stepping inward and downward into deep heat
+          const depthNoise = noise1(time * 0.8, 123) * 0.12;
+
+          const pitSteps = [
+            // Outer Dark Rim / Lip (hard dark mouth edge)
+            { rxScale: 1.0, ryScale: 1.0, yOff: 0.0, color: "rgba(12, 8, 10, 0.98)" },
+            // Upper interior shaft wall
+            { rxScale: 0.86, ryScale: 0.84, yOff: ry * 0.08, color: "rgba(85, 16, 12, 0.96)" },
+            // Deep interior wall
+            { rxScale: 0.68, ryScale: 0.65, yOff: ry * 0.16, color: "rgba(185, 35, 10, 0.98)" },
+            // Magma pool level
+            {
+              rxScale: 0.46,
+              ryScale: 0.42,
+              yOff: ry * 0.22,
+              color: `rgba(255, 105, 20, ${(0.98 + depthNoise).toFixed(2)})`,
+            },
+            // White-hot core at bottom
+            {
+              rxScale: 0.22,
+              ryScale: 0.20,
+              yOff: ry * 0.27,
+              color: "rgba(255, 245, 210, 1.0)",
+            },
+          ];
+
+          for (const step of pitSteps) {
+            g.fillStyle = step.color;
+            g.beginPath();
+            g.ellipse(
+              pitScreen.x,
+              pitScreen.y + step.yOff,
+              rx * step.rxScale,
+              ry * step.ryScale,
+              0,
+              0,
+              Math.PI * 2,
+            );
+            g.fill();
           }
+
+          // Hard cool dark rim outline around outer lip
+          g.strokeStyle = "rgba(8, 5, 7, 0.95)";
+          g.lineWidth = Math.max(1.5, 3.5 * camScale);
+          g.beginPath();
+          g.ellipse(pitScreen.x, pitScreen.y, rx, ry, 0, 0, Math.PI * 2);
+          g.stroke();
+
+          g.restore();
         }
-
-        // Convection traveling along fissure length
-        const avgArc = branch.points[Math.floor(branch.points.length / 2)].arcLen;
-        const pulse = noise1(avgArc * 0.006 - time * 1.6, branch.seed);
-        const bright = clamp(0.55 + 0.45 * pulse) * branch.heatBias;
-
-        const baseWidth = (6.0 + branch.depth * -1.5) * camScale;
-        g.lineWidth = Math.max(1.5, baseWidth * 3.5);
-        g.strokeStyle = `rgba(255, 65, 15, ${0.45 * bright})`;
-        g.stroke();
-      }
-
-      // Pass 2: Hot narrow core
-      for (const branch of branches) {
-        if (branch.points.length < 2) continue;
-
-        g.beginPath();
-        let first = true;
-        for (const p of branch.points) {
-          const s = toScreen(p.x, p.y);
-          if (first) {
-            g.moveTo(s.x, s.y);
-            first = false;
-          } else {
-            g.lineTo(s.x, s.y);
-          }
-        }
-
-        const avgArc = branch.points[Math.floor(branch.points.length / 2)].arcLen;
-        const pulse = noise1(avgArc * 0.006 - time * 1.6, branch.seed);
-        const bright = clamp(0.55 + 0.45 * pulse) * branch.heatBias;
-
-        const baseWidth = (4.0 + branch.depth * -1.0) * camScale;
-        g.lineWidth = Math.max(1.0, baseWidth * 1.1);
-        g.strokeStyle = `rgba(255, 235, 185, ${0.85 * bright})`;
-        g.stroke();
-      }
-
-      g.globalCompositeOperation = "source-over";
-
-      // -----------------------------------------------------------------------
-      // D. Central Crater Pit (Matched to Act 3 PIT anchor at p = 0)
-      // -----------------------------------------------------------------------
-      const pitScreen = toScreen(craterCenter.x, craterCenter.y);
-      const pitRadius = (pitAnchor.size * 0.5) * camScale;
-
-      if (pitRadius > 1) {
-        // Outer glow around crater rim
-        const craterGlow = g.createRadialGradient(
-          pitScreen.x,
-          pitScreen.y,
-          0,
-          pitScreen.x,
-          pitScreen.y,
-          pitRadius * 2.8,
-        );
-        craterGlow.addColorStop(0, "rgba(255, 140, 30, 0.7)");
-        craterGlow.addColorStop(0.4, "rgba(220, 50, 15, 0.4)");
-        craterGlow.addColorStop(1, "rgba(20, 10, 12, 0)");
-
-        g.fillStyle = craterGlow;
-        g.beginPath();
-        g.arc(pitScreen.x, pitScreen.y, pitRadius * 2.8, 0, Math.PI * 2);
-        g.fill();
-
-        // Inner molten pit pool
-        const pitPool = g.createRadialGradient(
-          pitScreen.x,
-          pitScreen.y,
-          0,
-          pitScreen.x,
-          pitScreen.y,
-          pitRadius,
-        );
-        pitPool.addColorStop(0, "rgba(255, 245, 210, 0.98)");
-        pitPool.addColorStop(0.35, "rgba(255, 160, 45, 0.9)");
-        pitPool.addColorStop(0.75, "rgba(200, 45, 15, 0.7)");
-        pitPool.addColorStop(1, "rgba(35, 12, 14, 0.95)");
-
-        g.fillStyle = pitPool;
-        g.beginPath();
-        g.arc(pitScreen.x, pitScreen.y, pitRadius, 0, Math.PI * 2);
-        g.fill();
       }
 
       // -----------------------------------------------------------------------
       // E. Counter-Motion: Rising Embers & Falling Ash
       // -----------------------------------------------------------------------
       // 1. Rising Embers (buoyant, flickering, lighter)
-      g.globalCompositeOperation = "lighter";
-      for (const e of embers) {
-        const riseTime = f.still ? e.phase : time * e.speed;
-        const eyNorm = (e.y - riseTime % 1.0 + 1.0) % 1.0;
-        const exNorm = e.x + 0.03 * fbm1(e.phase + time * 0.5, 2, 17) * e.z;
+      if (emberAlpha > 0.001) {
+        g.globalCompositeOperation = "lighter";
+        for (const e of embers) {
+          const riseTime = f.still ? e.phase : time * e.speed;
+          const eyNorm = (e.y - riseTime % 1.0 + 1.0) % 1.0;
+          const exNorm = e.x + 0.03 * fbm1(e.phase + time * 0.5, 2, 17) * e.z;
 
-        const ep = toScreen(exNorm, eyNorm);
-        // Add vertical smear driven by scroll velocity
-        const smearY = vel * 12 * e.z;
+          const ep = toScreen(exNorm, eyNorm);
+          const smearY = vel * 12 * e.z;
 
-        const flicker = f.still ? 0.8 : 0.5 + 0.5 * Math.sin(time * 6.0 + e.phase * 9.0);
-        const alpha = clamp(0.7 * e.z * flicker * (1 - eyNorm * 0.5));
+          const flicker = f.still ? 0.8 : 0.5 + 0.5 * Math.sin(time * 6.0 + e.phase * 9.0);
+          const alpha = clamp(0.75 * e.z * flicker * (1 - eyNorm * 0.5) * emberAlpha);
 
-        g.fillStyle = `hsla(${e.hue}, 95%, 65%, ${alpha})`;
-        g.beginPath();
-        g.arc(ep.x, ep.y - smearY, Math.max(0.8, e.size * camScale * 1.2), 0, Math.PI * 2);
-        g.fill();
+          g.fillStyle = `hsla(${e.hue}, 95%, 65%, ${alpha})`;
+          g.beginPath();
+          g.arc(ep.x, ep.y - smearY, Math.max(0.8, e.size * camScale * 1.2), 0, Math.PI * 2);
+          g.fill();
+        }
+        g.globalCompositeOperation = "source-over";
       }
-      g.globalCompositeOperation = "source-over";
 
       // 2. Falling Ash (dark, slow, tumbling, source-over)
-      for (const a of ashFlakes) {
-        const fallTime = f.still ? a.phase : time * a.fallSpeed;
-        const ayNorm = (a.y + fallTime) % 1.0;
-        const axNorm = a.x + 0.05 * Math.sin(time * 0.7 + a.phase) * a.z;
+      if (ashAlpha > 0.001) {
+        for (const a of ashFlakes) {
+          const fallTime = f.still ? a.phase : time * a.fallSpeed;
+          const ayNorm = (a.y + fallTime) % 1.0;
+          const axNorm = a.x + 0.05 * Math.sin(time * 0.7 + a.phase) * a.z;
 
-        const ap = toScreen(axNorm, ayNorm);
-        const rot = f.still ? a.angle : a.angle + time * 1.2;
+          const ap = toScreen(axNorm, ayNorm);
+          const rot = f.still ? a.angle : a.angle + time * 1.2;
 
-        g.save();
-        g.translate(ap.x, ap.y);
-        g.rotate(rot);
-        g.fillStyle = `rgba(18, 12, 15, ${0.75 * a.z})`;
-        g.fillRect(
-          -a.size * 0.5,
-          -a.size * a.aspect * 0.5,
-          Math.max(1, a.size * camScale),
-          Math.max(1, a.size * a.aspect * camScale),
-        );
-        g.restore();
+          g.save();
+          g.translate(ap.x, ap.y);
+          g.rotate(rot);
+          g.fillStyle = `rgba(18, 12, 15, ${(0.75 * a.z * ashAlpha).toFixed(3)})`;
+          g.fillRect(
+            -a.size * 0.5,
+            -a.size * a.aspect * 0.5,
+            Math.max(1, a.size * camScale),
+            Math.max(1, a.size * a.aspect * camScale),
+          );
+          g.restore();
+        }
       }
 
       // -----------------------------------------------------------------------
@@ -561,14 +673,14 @@ function mount(ctx: ActContext): ActHandle {
       const main = c2d;
       main.setTransform(1, 0, 0, 1, 0, 0);
 
-      // Clear main canvas with ground color
-      main.fillStyle = "rgb(22, 15, 18)";
+      main.fillStyle = "rgb(15, 10, 12)";
       main.fillRect(0, 0, canvas.width, canvas.height);
 
-      const shimmerAmp = f.still ? 0 : smooth(norm(f.p, 0.05, 0.85));
+      const shimmerAmp = f.still
+        ? 0
+        : smooth(norm(effectiveP, 0.08, 0.85)) * smooth(norm(effectiveP, 0.03, 0.20));
 
       if (shimmerAmp <= 0.005) {
-        // Direct blit without refraction
         main.drawImage(offscreen, 0, 0);
       } else {
         const numSlices = 48;
@@ -580,10 +692,7 @@ function mount(ctx: ActContext): ActHandle {
           const srcY = i * sliceH;
           const centerY = srcY + sliceH * 0.5;
 
-          // Displacement noise traveling upward
           const n = fbm1(centerY * 0.012 - time * 2.4, 2, 73);
-
-          // Heat shimmer amplitude peaks near center and with progress
           const distFromCenter = Math.abs(centerY - h * 0.5) / (h * 0.5);
           const prox = 1.0 - clamp(distFromCenter, 0, 0.85);
 

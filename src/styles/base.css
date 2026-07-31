@@ -312,6 +312,37 @@ body {
 .journey.is-still .overlay,
 .journey.is-still .wordmark { display: none; }
 
+/* The masthead states the subject once, in the same heavy cut of Anybody the
+   film's wordmark is drawn in, so the stills are read as views of a named
+   thing rather than as seven unrelated pictures. */
+.still-head {
+  display: grid;
+  gap: clamp(0.75rem, 2vw, 1.25rem);
+  align-content: center;
+  min-height: 60svh;
+  padding: clamp(2rem, 6vw, 5rem);
+  background: oklch(0.08 0.01 260);
+}
+
+.still-head h1 {
+  margin: 0;
+  font-family: "Anybody", sans-serif;
+  font-variation-settings: "wght" 750, "wdth" 105;
+  font-size: clamp(2.75rem, 11vw, 8rem);
+  line-height: 0.9;
+  letter-spacing: -0.02em;
+  color: oklch(0.95 0.01 90);
+}
+
+.still-head p {
+  margin: 0;
+  max-width: 46ch;
+  font-family: "Faustina", Georgia, serif;
+  font-size: clamp(1rem, 1.6vw, 1.2rem);
+  line-height: 1.5;
+  color: oklch(0.72 0.015 260);
+}
+
 .still-act {
   position: relative;
   display: grid;

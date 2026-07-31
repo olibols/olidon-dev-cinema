@@ -14,6 +14,14 @@ const host = document.getElementById("stage");
 const track = document.getElementById("track");
 if (!host || !track) throw new Error("stage or track missing from document");
 
+/* A film has to start at the first frame. Left to itself the browser restores
+   the previous scroll offset on reload, which would open the page halfway
+   through a cut -- mid-portal, with two worlds composited and no context for
+   either. Take the wheel before the track exists, so there is nowhere to
+   restore to. */
+if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+scrollTo(0, 0);
+
 const journey = new Journey(host, score);
 
 // The document's height *is* the score's pacing. Reading it from the sum of act
@@ -43,32 +51,36 @@ document.documentElement.style.setProperty("--grain-src", grainPlate());
 journey.start();
 
 /* The shell: a hint while the visitor has not moved, and a hairline that says
-   how far through the journey they are. */
-const shell = document.createElement("div");
-shell.className = "shell";
-shell.innerHTML = `
-  <p class="scroll-hint" aria-hidden="true">scroll</p>
-  <div class="progress" role="progressbar" aria-label="Journey progress"
-       aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>`;
-document.body.appendChild(shell);
+   how far through the journey they are. Both are instruments for reading a
+   camera move, so the contact sheet -- which has no camera and is read like a
+   page -- gets neither. */
+if (!journey.reduced) {
+  const shell = document.createElement("div");
+  shell.className = "shell";
+  shell.innerHTML = `
+    <p class="scroll-hint" aria-hidden="true">scroll</p>
+    <div class="progress" role="progressbar" aria-label="Journey progress"
+         aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>`;
+  document.body.appendChild(shell);
 
-const hint = shell.querySelector<HTMLElement>(".scroll-hint")!;
-const bar = shell.querySelector<HTMLElement>(".progress")!;
+  const hint = shell.querySelector<HTMLElement>(".scroll-hint")!;
+  const bar = shell.querySelector<HTMLElement>(".progress")!;
 
-let moved = false;
-addEventListener(
-  "scroll",
-  () => {
-    const max = Math.max(1, document.documentElement.scrollHeight - innerHeight);
-    const pct = Math.min(100, (scrollY / max) * 100);
-    bar.style.setProperty("--progress", `${pct}%`);
-    bar.setAttribute("aria-valuenow", pct.toFixed(0));
-    if (!moved && scrollY > innerHeight * 0.12) {
-      moved = true;
-      hint.dataset.gone = "true";
-    }
-  },
-  { passive: true },
-);
+  let moved = false;
+  addEventListener(
+    "scroll",
+    () => {
+      const max = Math.max(1, document.documentElement.scrollHeight - innerHeight);
+      const pct = Math.min(100, (scrollY / max) * 100);
+      bar.style.setProperty("--progress", `${pct}%`);
+      bar.setAttribute("aria-valuenow", pct.toFixed(0));
+      if (!moved && scrollY > innerHeight * 0.12) {
+        moved = true;
+        hint.dataset.gone = "true";
+      }
+    },
+    { passive: true },
+  );
+}
 
 document.title = `${NAME}`;

@@ -16,7 +16,7 @@
 import Lenis from "lenis";
 import { clamp, damp, norm, rng, seedOf } from "./ease";
 import { createPortal, type Portal, type PortalSpec } from "./aperture";
-import { blendMark, Wordmark } from "./wordmark";
+import { blendMark, NAME, Wordmark } from "./wordmark";
 import type { Act, ActContext, ActHandle, Frame, MarkStyle } from "./types";
 
 /** How act `i` hands the camera to act `i+1`. */
@@ -136,9 +136,19 @@ export class Journey {
     }
   }
 
-  /** Scroll distance the score needs, in viewport heights. */
+  /** True when the journey has become a contact sheet rather than a film. */
+  get reduced(): boolean {
+    return this.still;
+  }
+
+  /**
+   * Scroll distance the score needs, in viewport heights. The contact sheet
+   * needs none of it: its height is its own stacked content, and carrying the
+   * film's track would leave the visitor scrolling through thousands of empty
+   * pixels after the last still.
+   */
   get scrollHeight(): number {
-    return this.total;
+    return this.still ? 0 : this.total;
   }
 
   start(): void {
@@ -282,6 +292,12 @@ export class Journey {
     const b = this.mounts[j];
 
     if (trans.kind === "portal") {
+      // A discontinuous jump -- scroll restoration on reload, the End key, a
+      // fling that skips frames -- can land on one boundary straight from
+      // another without an act in between, which is the only place that would
+      // otherwise have swept the previous portal up. Drop every sibling first
+      // or its frozen, screen-filling hole stays parked over the journey.
+      this.releasePortals(i);
       const portal = this.portal(i, trans);
       const insideIsNext = trans.inside === "next";
       const insideMount = insideIsNext ? b : a;
@@ -445,13 +461,28 @@ export class Journey {
 
   /**
    * Reduced-motion build. Each act paints one still frame into its own section
-   * and never paints again; the name and the caption carry the narrative that
-   * the camera would otherwise have told.
+   * and never paints again; the captions carry the narrative that the camera
+   * would otherwise have told.
    */
   private mountStill(): void {
     this.root.classList.add("is-still");
+    // The animated wordmark is a creature of the camera -- it is positioned per
+    // act and interpolated between cuts, neither of which means anything on a
+    // page. It goes, and a plain masthead takes its job, because a page about a
+    // name that never states the name is not a smaller version of this site.
     this.mark.visible = false;
     this.chapter.remove();
+
+    const head = document.createElement("header");
+    head.className = "still-head";
+    const h1 = document.createElement("h1");
+    h1.textContent = NAME;
+    const sub = document.createElement("p");
+    sub.textContent =
+      "Seven worlds, one continuous camera move, cut together through the " +
+      "letters of a name. Shown here as stills.";
+    head.append(h1, sub);
+    this.world.appendChild(head);
 
     for (let i = 0; i < this.mounts.length; i++) {
       const m = this.mounts[i];
