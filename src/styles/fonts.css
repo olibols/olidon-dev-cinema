@@ -1,0 +1,47 @@
+/* Self-hosted variable fonts, latin subset. No third-party requests.
+
+   Anybody carries the name through every world. It is the only family that
+   appears in all seven acts, and it is here because of its width axis: 50% to
+   150% means the wordmark can be squeezed to a neon vertical or stretched to a
+   race-track banner without ever changing typeface. The name morphing while
+   staying the same name is the entire argument of the page. */
+@font-face {
+  font-family: "Anybody";
+  src: url("/fonts/anybody.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-stretch: 50% 150%;
+  font-style: normal;
+  font-display: block;
+}
+
+/* The instrument voice. Used only where a world literally *is* an instrument --
+   the market's readouts and the meridian's split times. Mono as measurement,
+   never mono as decoration. */
+@font-face {
+  font-family: "Martian Mono";
+  src: url("/fonts/martian.woff2") format("woff2-variations");
+  font-weight: 100 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* The engraver's voice. A low-contrast serif with real ink weight, for the
+   plate and for the page's last words. */
+@font-face {
+  font-family: "Faustina";
+  src: url("/fonts/faustina.woff2") format("woff2-variations");
+  font-weight: 300 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Wide industrial grotesque, for the locomotive's plate lettering and the
+   meridian's lap board. */
+@font-face {
+  font-family: "Archivo";
+  src: url("/fonts/archivo.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-style: normal;
+  font-display: swap;
+}

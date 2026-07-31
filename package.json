@@ -1,0 +1,21 @@
+{
+  "name": "olidon-cinema",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "glyphs": "node scripts/glyphs.mjs"
+  },
+  "devDependencies": {
+    "opentype.js": "^1.3.4",
+    "typescript": "^5.9.3",
+    "vite": "^7.1.12",
+    "wawoff2": "^2.0.1"
+  },
+  "dependencies": {
+    "lenis": "^1.3.11"
+  }
+}

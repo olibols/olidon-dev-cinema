@@ -1,0 +1,371 @@
+@import "./fonts.css";
+
+/* ---------------------------------------------------------------------------
+   Palette
+
+   The page has no single palette on purpose; each act commits hard to its own,
+   and the contrast between them is the drama. What lives here is only the
+   scaffolding shared by every world: the true black the whole film sits on, the
+   ink the name is cut from, and the one colour that recurs -- a phosphor green
+   that first appears as a fire box, becomes a rising market, and is the last
+   thing to leave the screen.
+
+   Deliberately not warm-neutral, not cream, not paper. This is a projection
+   booth, and the ground is a black that is very slightly blue because film
+   blacks always are.
+   --------------------------------------------------------------------------- */
+:root {
+  --void: oklch(0.11 0.014 265);
+  --ink: oklch(0.96 0.006 250);
+  --phosphor: oklch(0.82 0.21 152);
+  --ember: oklch(0.62 0.23 32);
+  --ground: var(--void);
+
+  /* Semantic stacking order. Never an arbitrary 9999. */
+  --z-world: 0;
+  --z-portal: 1;
+  --z-mark: 3;
+  --z-chapter: 4;
+  --z-overlay: 5;
+  --z-shell: 6;
+
+  --shell-gap: clamp(1rem, 3.2vw, 2.5rem);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html {
+  background: var(--void);
+  /* The engine owns smoothing; native smooth scroll would fight it. */
+  scroll-behavior: auto;
+}
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: "Anybody", system-ui, sans-serif;
+  /* A journey this long must never show a horizontal gutter mid-cut. */
+  overflow-x: clip;
+  transition: background-color 320ms linear;
+}
+
+/* The document is only a scroll track. Its height is set from the score. */
+#track { height: var(--track-height, 2400vh); }
+
+.defs { position: fixed; width: 0; height: 0; overflow: hidden; pointer-events: none; }
+
+/* ---------------------------------------------------------------------------
+   Stage
+   --------------------------------------------------------------------------- */
+.journey {
+  position: fixed;
+  inset: 0;
+  overflow: clip;
+  background: var(--ground);
+  transition: background-color 260ms linear;
+  z-index: var(--z-world);
+}
+
+.world { position: absolute; inset: 0; }
+
+/* An act's layer. Acts append whatever they like inside; the contract is only
+   that the layer fills the viewport and creates its own containing block. */
+.layer {
+  position: absolute;
+  inset: 0;
+  background: var(--ground);
+  contain: strict;
+  transform-origin: 50% 50%;
+  will-change: transform, opacity;
+}
+
+.layer > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* ---------------------------------------------------------------------------
+   Portal
+
+   A fixed-size square carrying a letter-shaped clip path. Both the square and
+   the stage inside it are driven purely by `transform`, so a hole growing from
+   thirty pixels to eight thousand never re-rasterises a mask.
+   --------------------------------------------------------------------------- */
+.portal {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+  z-index: var(--z-portal);
+  /* Isolate so blend modes inside a world cannot reach through the doorway. */
+  isolation: isolate;
+  backface-visibility: hidden;
+}
+
+.portal-stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100vw;
+  height: 100vh;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.portal-stage > .layer { position: absolute; inset: 0; }
+
+/* ---------------------------------------------------------------------------
+   Wordmark
+
+   Real text, one span per letter so portals can measure the exact glyph they
+   are about to fly through. The engine writes the custom properties; nothing
+   here animates on its own.
+   --------------------------------------------------------------------------- */
+.wordmark {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: var(--z-mark);
+  display: flex;
+  align-items: baseline;
+  white-space: nowrap;
+  pointer-events: none;
+  font-family: "Anybody", sans-serif;
+  font-size: var(--mark-size, 12vmin);
+  line-height: 0.78;
+  letter-spacing: var(--mark-track, -0.02em);
+  font-variation-settings: "wght" var(--mark-wght, 700), "wdth" var(--mark-wdth, 100);
+  transform-origin: 50% 50%;
+  will-change: transform, font-variation-settings, opacity;
+  /* Never tighter than -0.04em; the engine's tracking values respect that. */
+}
+
+.wordmark-letter { display: inline-block; }
+
+/* Act-specific flourishes, selected by the score rather than invented here. */
+.wordmark[data-variant="chromatic"] {
+  /* Anaglyph fringe: a cheap lens defect that reads as neon signage bleed. */
+  text-shadow:
+    -0.018em 0 0 oklch(0.72 0.19 20 / 0.72),
+    0.018em 0 0 oklch(0.78 0.15 205 / 0.72);
+}
+
+.wordmark[data-variant="etched"] {
+  /* Ink sitting in a plate: a hairline highlight below, shadow above. */
+  text-shadow:
+    0 0.012em 0 oklch(0.98 0.01 90 / 0.5),
+    0 -0.01em 0.02em oklch(0.2 0.03 60 / 0.6);
+}
+
+.wordmark[data-variant="stamped"] {
+  -webkit-text-stroke: 0.014em currentColor;
+  color: transparent;
+}
+
+/* ---------------------------------------------------------------------------
+   Overlays
+
+   One grain plate and one vignette for the whole film. Every act inherits them,
+   which is a large part of why seven unrelated palettes still feel like one
+   projection rather than seven websites.
+   --------------------------------------------------------------------------- */
+.overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: var(--z-overlay);
+}
+
+.grain {
+  position: absolute;
+  inset: -50%;
+  opacity: 0.055;
+  mix-blend-mode: overlay;
+  background-image: var(--grain-src);
+  background-size: 180px 180px;
+  animation: grain-drift 900ms steps(4, end) infinite;
+}
+
+@keyframes grain-drift {
+  0%   { transform: translate3d(0, 0, 0); }
+  25%  { transform: translate3d(-2%, 1.5%, 0); }
+  50%  { transform: translate3d(1.5%, -2%, 0); }
+  75%  { transform: translate3d(-1%, -1%, 0); }
+  100% { transform: translate3d(0, 0, 0); }
+}
+
+.vignette {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(125% 105% at 50% 48%, transparent 42%, oklch(0 0 0 / 0.55) 100%);
+}
+
+/* ---------------------------------------------------------------------------
+   Chapter caption
+
+   One line of voice at the head of each act, gone before the world has finished
+   speaking. This is the only running copy on the page.
+   --------------------------------------------------------------------------- */
+.chapter {
+  position: absolute;
+  left: var(--shell-gap);
+  bottom: var(--shell-gap);
+  max-width: min(34ch, 60vw);
+  margin: 0;
+  z-index: var(--z-chapter);
+  font-family: "Martian Mono", ui-monospace, monospace;
+  font-size: clamp(0.66rem, 0.9vw, 0.8rem);
+  font-weight: 400;
+  line-height: 1.65;
+  letter-spacing: 0.01em;
+  color: oklch(0.96 0.006 250 / 0.82);
+  text-shadow: 0 1px 12px oklch(0 0 0 / 0.9);
+  text-wrap: pretty;
+  opacity: 0;
+  transition: opacity 420ms linear;
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------------------
+   Shell
+
+   The two pieces of real interface: a hint that the page is scrolled, and a
+   progress rule. Both are quiet enough to disappear during the film.
+   --------------------------------------------------------------------------- */
+.shell {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-shell);
+  pointer-events: none;
+}
+
+.scroll-hint {
+  position: absolute;
+  right: var(--shell-gap);
+  bottom: var(--shell-gap);
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+  font-family: "Martian Mono", ui-monospace, monospace;
+  font-size: 0.66rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: oklch(0.96 0.006 250 / 0.55);
+  transition: opacity 600ms ease-out;
+}
+
+.scroll-hint::after {
+  content: "";
+  width: 1px;
+  height: 3.2em;
+  background: linear-gradient(to bottom, currentColor, transparent);
+  animation: hint-fall 2.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  transform-origin: top;
+}
+
+@keyframes hint-fall {
+  0%, 100% { transform: scaleY(0.25); opacity: 0.3; }
+  40%      { transform: scaleY(1);    opacity: 1; }
+  70%      { transform: scaleY(1);    opacity: 0; }
+}
+
+.scroll-hint[data-gone="true"] { opacity: 0; }
+
+.progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 1px;
+  width: 100%;
+  background: oklch(1 0 0 / 0.08);
+}
+
+.progress > i {
+  display: block;
+  height: 100%;
+  width: var(--progress, 0%);
+  background: var(--phosphor);
+  box-shadow: 0 0 10px var(--phosphor);
+}
+
+/* ---------------------------------------------------------------------------
+   Reduced motion
+
+   A page whose entire substance is camera movement cannot honour this
+   preference by deleting the movement -- nothing would remain. So it becomes a
+   different artefact: seven stills, each painted once at its most
+   characteristic moment, with the name and one line of copy. A contact sheet
+   instead of a film.
+   --------------------------------------------------------------------------- */
+.journey.is-still {
+  position: static;
+  inset: auto;
+  overflow: visible;
+}
+
+.journey.is-still .overlay,
+.journey.is-still .wordmark { display: none; }
+
+.still-act {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(1.25rem, 3vw, 2rem);
+  align-content: center;
+  min-height: 100svh;
+  padding: clamp(2rem, 6vw, 5rem);
+  background: var(--ground);
+}
+
+.still-frame {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 4px;
+}
+
+.still-frame > .layer { position: absolute; inset: 0; }
+
+.still-copy { max-width: 62ch; }
+
+.still-copy h2 {
+  margin: 0 0 0.4em;
+  font-family: "Anybody", sans-serif;
+  font-size: clamp(1.6rem, 4.5vw, 3rem);
+  font-variation-settings: "wght" 780, "wdth" 112;
+  letter-spacing: -0.03em;
+  line-height: 0.95;
+  text-wrap: balance;
+}
+
+.still-copy p {
+  margin: 0;
+  font-family: "Faustina", Georgia, serif;
+  font-size: clamp(1rem, 1.5vw, 1.15rem);
+  line-height: 1.6;
+  color: oklch(0.96 0.006 250 / 0.86);
+  text-wrap: pretty;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .grain, .scroll-hint::after { animation: none; }
+  html { scroll-behavior: auto; }
+}
+
+/* The name is the page's only real content; make sure a text-only render of it
+   still reads correctly. */
+.sr {
+  position: absolute;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}

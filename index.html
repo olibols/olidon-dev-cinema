@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>olidon.dev</title>
+    <meta
+      name="description"
+      content="olidon.dev — a name, carried through seven worlds on one continuous camera move."
+    />
+    <meta name="theme-color" content="#0a0b10" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+
+    <!-- The wordmark's family is needed for the very first frame; everything
+         else can arrive late. -->
+    <link rel="preload" href="/fonts/anybody.woff2" as="font" type="font/woff2" crossorigin />
+
+    <meta property="og:title" content="olidon.dev" />
+    <meta property="og:type" content="website" />
+    <meta
+      property="og:description"
+      content="A name, carried through seven worlds on one continuous camera move."
+    />
+  </head>
+  <body>
+    <!-- The stage is fixed and holds the film. -->
+    <div id="stage"></div>
+
+    <!-- The document itself is only a scroll track; its height is the score's
+         pacing, written by the engine at boot. -->
+    <div id="track" aria-hidden="true"></div>
+
+    <!-- The page's actual content, for anything that does not run the film. -->
+    <main class="sr">
+      <h1>olidon.dev</h1>
+      <p>
+        A name, carried through seven worlds on one continuous camera move: neon
+        rain, a passing locomotive, a green market that turns, the floor giving
+        way, cold white light, an engraved coast, and stillness.
+      </p>
+    </main>
+
+    <noscript>
+      <style>
+        .sr { position: static; width: auto; height: auto; clip-path: none; margin: 0; padding: 8vmin; }
+        #stage, #track { display: none; }
+        body { display: grid; place-items: center; min-height: 100svh; }
+        .sr h1 { font-size: clamp(3rem, 14vw, 8rem); letter-spacing: -0.03em; margin: 0 0 1rem; }
+        .sr p { max-width: 48ch; line-height: 1.6; opacity: 0.8; }
+      </style>
+    </noscript>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
